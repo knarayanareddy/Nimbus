@@ -20,7 +20,7 @@
     "test:unit": "ts-mocha -p ./tests/tsconfig.json -t 30000 tests/deserialize.test.ts tests/quote-validation.test.ts tests/rate-limiter.test.ts"
   },
   "dependencies": {
-    "@coral-xyz/anchor": "^0.29.0",
+    "@coral-xyz/anchor": "^0.32.1",
     "@solana/spl-token": "^0.3.9",
     "@solana/wallet-adapter-base": "^0.9.23",
     "@solana/wallet-adapter-phantom": "^0.9.30",
