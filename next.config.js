@@ -25,15 +25,6 @@ const nextConfig = {
   images: {
     unoptimized: process.env.EXPORT_STATIC === 'true' ? true : undefined,
   },
-  webpack: (config, { isServer }) => {
-    if (!isServer) {
-      config.resolve.fallback = {
-        ...config.resolve.fallback,
-        'pino-pretty': false,
-      }
-    }
-    return config
-  },
   ...(process.env.EXPORT_STATIC === 'true' ? {} : {
     async headers() {
       return [

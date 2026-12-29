@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { MAX_PAYOUT_USDC, computePremium } from '../../../../lib/quote-pricing'
 
 /**
  * Compute a premium for a policy request.
@@ -8,42 +9,22 @@ import { NextResponse } from 'next/server'
  *     (what the /buy flow currently sends)
  *   - POST { payoutAmount: 500 }
  *
- * Returns `premium` (USDC dollars, for display) and `premiumAmount` (same value,
- * kept for backward compatibility with callers expecting the old field name).
- *
- * NOTE (units): payouts/premiums here are expressed in whole USDC dollars.
- * On-chain amounts are u64 base units (6 decimals) — multiply by 1_000_000
- * before signing/buying. See /api/quotes/sign.
+ * Returns `premium` and `premiumAmount` in whole USDC (up to 6 decimals),
+ * using the same server-side pricing function as /api/quotes/sign.
  */
 
-const MAX_PAYOUT = 1_000_000_000_000
-
-function computePremium(payout: number) {
-  // MVP pricing formula from the design doc (flat; see risk.rs for the on-chain
-  // dynamic-LTV / utilization-surcharge model this should eventually mirror).
-  const purePremium = Math.floor(payout * 0.035)
-  const surcharge = Math.floor(payout * 0.01)
-  const fee = Math.floor((purePremium + surcharge) * 0.05)
-  const total = purePremium + surcharge + fee
-
-  return {
-    premium: total,
-    premiumAmount: total,
-    breakdown: {
-      purePremium,
-      utilizationSurcharge: surcharge,
-      protocolFee: fee,
-    },
-    quoteValiditySecs: 120,
-  }
+function validPayout(value: unknown): number | null {
+  const payout = Number(value)
+  if (!Number.isFinite(payout) || payout <= 0 || payout > MAX_PAYOUT_USDC) return null
+  return payout
 }
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url)
 
-  const payout = Number(searchParams.get('payout'))
-  if (!Number.isFinite(payout) || payout <= 0 || payout > MAX_PAYOUT) {
-    return NextResponse.json({ error: 'payout must be a positive number' }, { status: 400 })
+  const payout = validPayout(searchParams.get('payout'))
+  if (payout === null) {
+    return NextResponse.json({ error: `payout must be between 0 and ${MAX_PAYOUT_USDC}` }, { status: 400 })
   }
 
   // region / direction / days / threshold are accepted (and echoed) but do not
@@ -65,14 +46,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
   }
 
-  // M-05 fix: validate inputs
   if (!body || typeof body !== 'object') {
     return NextResponse.json({ error: 'Request body must be a JSON object' }, { status: 400 })
   }
 
-  const payout = Number(body.payoutAmount ?? body.payout)
-  if (!Number.isFinite(payout) || payout <= 0 || payout > MAX_PAYOUT) {
-    return NextResponse.json({ error: 'payoutAmount must be a positive number' }, { status: 400 })
+  const payout = validPayout(body.payoutAmount ?? body.payout)
+  if (payout === null) {
+    return NextResponse.json({ error: `payoutAmount must be between 0 and ${MAX_PAYOUT_USDC}` }, { status: 400 })
   }
 
   return NextResponse.json(computePremium(payout))

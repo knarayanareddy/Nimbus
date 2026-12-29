@@ -17,7 +17,7 @@ deterministic, oracle-driven settlement — no claims, no adjusters, pure data.
 
 ## 1. Prerequisites
 
-- **Node.js 18+** and npm
+- **Node.js 20.9+** (22 recommended) and npm
 - **Rust** + **Solana CLI** + **Anchor 0.29** (`cargo install --git https://github.com/coral-xyz/anchor avm && avm install 0.29.0 && avm use 0.29.0`)
 - A Solana wallet (Phantom) for the *buyer* role (the protocol admin is a CLI keypair)
 
@@ -190,11 +190,13 @@ For normal (non-backdated) policies, settle via the **/settle** page once the wi
 | `NEXT_PUBLIC_USDC_MINT` | frontend (`lib/nimbus.ts`, Nav) | devnet mint you created |
 | `QUOTE_SIGNER_SECRET_KEY` | `/api/quotes/sign` | base58 secret of `keys/quote_signer.json` |
 | `QUOTE_SIGNER_ALLOW_PAST` | `/api/quotes/sign` | `true` to allow backdated windows (demo) |
+| `QUOTE_ALLOWED_POOL_IDS` | `/api/quotes/sign` | comma-separated allowed pool ids (default `1`) |
 | `ORACLE_KEYPAIR_PATH` | oracle, monitor | default `./keys/oracle.json` |
 | `REGION_ID`, `DATE` | oracle | region id + `YYYY-MM-DD` override |
 | `FUND_WALLET` | deploy | buyer address to fund with USDC |
 | `SKIP_AIRDROP` | deploy/demo | `1` to skip faucet requests |
-| `REDIS_URL` | `/api/quotes/sign` rate limiter | falls back to in-memory if absent |
+| `REDIS_URL` | `/api/quotes/sign` rate limiter | falls back to bounded in-memory limiter if absent |
+| `TRUST_PROXY` | rate limiter | `true` only behind a trusted reverse proxy; forwarded headers are ignored otherwise |
 | `SLACK_WEBHOOK_URL`, `PAGERDUTY_ROUTING_KEY` | monitor/alerting | optional |
 
 ---
@@ -202,10 +204,17 @@ For normal (non-backdated) policies, settle via the **/settle** page once the wi
 ## 5. Testing
 
 ```bash
+npm run typecheck    # tsc --noEmit
+npm run test:unit    # fast offline tests (deserialize, quote validation, rate limiter)
+npm run lint -- --max-warnings=0
+npm run build        # Next.js production build
+./scripts/security-gate.sh
 anchor test          # on-chain integration suite (requires the harness in §3)
-npx tsc --noEmit     # typecheck the app
-npm run lint         # ESLint (security gate requires --max-warnings=0)
 ```
+
+CI (`.github/workflows/ci.yml`) runs `npm ci`, typecheck, `test:unit`, lint, build,
+and the security gate on pushes and pull requests. The slower `anchor test` suite
+still requires a local Solana validator.
 
 ---
 
@@ -243,8 +252,22 @@ pre-commit install
 
 ### CI / Automated Checks
 
-Security Gate · CodeQL (JS/TS + Rust) · Semgrep (OWASP Top 10 + secrets) · Gitleaks ·
-Weekly full audit (Mondays 09:00 UTC).
+CI (typecheck, fast unit tests, lint, Next.js build, security gate) · Security Gate ·
+CodeQL (JS/TS + Rust) · Semgrep (OWASP Top 10 + secrets) · Gitleaks · Weekly full
+audit (Mondays 09:00 UTC). All workflow actions are pinned by commit SHA.
+
+### Quote signing and deployment notes
+
+`/api/quotes/sign` derives the premium server-side from the payout amount using
+`lib/quote-pricing.ts` (payout limited to 1–10,000 USDC, region and pool
+allowlists, future windows by default). It rejects a client-supplied premium that
+does not match the server calculation. Rate limiting ignores forwarded headers
+unless `TRUST_PROXY=true`.
+
+Known follow-up: `.github/workflows/deploy-pages.yml` swaps `merged-app/` over
+`app/` when building GitHub Pages, while `app/` is the maintained source and the
+static export does not include API routes. Consolidate the two app trees before
+relying on the Pages deployment.
 
 ---
 
