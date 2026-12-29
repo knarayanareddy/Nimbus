@@ -11,42 +11,37 @@ echo "🔒 Nimbus Security Gate v3 (OWASP Expert Approved)"
 # === A06: Dependency Audit ===
 echo -e "\n${YELLOW}→ A06: Dependency Audit${NC}"
 
-# Allowlist for known high-risk ecosystem/transitive packages. Each group is:
-#   (a) Solana / wallet-adapter transitive deps (@solana/*, @trezor/*, @stellar/*,
-#       @particle/*, @coral-xyz/*) — only Phantom is registered as a wallet, so the
-#       Trezor/Stellar/Particle chains (and their protobufjs / socket.io-parser deps)
-#       are never loaded;
-#   (b) build/dev-only tooling (postcss, lodash, glob, js-yaml, metro, browserslist,
-#       eslint-config-next, etc.) that never ships in the client bundle; or
-#   (c) `next` 14.2.35 — remaining advisories are fixed in 15.x (upgrade scheduled;
-#       the app uses almost none of the affected surfaces).
-# Prune these entries whenever the underlying dependency is upgraded.
-ALLOWLIST=("bigint-buffer" "elliptic" "browserify-sign" "crypto-browserify" "uuidv4" "@walletconnect" "@reown" "@toruslabs" "@solana/" "@coral-xyz" "@trezor" "@stellar" "@particle" "protobufjs" "socket.io-parser" "brace-expansion" "browserslist" "eslint-config-next" "glob" "image-size" "ip-address" "js-yaml" "lodash" "metro" "nanoid" "postcss" "serialize-javascript" "shell-quote" "toml" "next")
+# Narrow allowlist for known Solana/wallet-adapter transitive packages that are
+# not loaded by the app (only Phantom is registered). Keep this list small and
+# prune entries when the dependency stack is upgraded.
+ALLOWLIST=("@solana/" "@coral-xyz" "@trezor" "@stellar" "@particle" "bigint-buffer" "toml" "elliptic" "browserify-sign" "crypto-browserify" "uuidv4" "@walletconnect" "@reown" "@toruslabs")
 
-npm audit --audit-level=high --json > /tmp/audit.json 2>/dev/null || true
+AUDIT_JSON=$(mktemp)
+trap 'rm -f "$AUDIT_JSON"' EXIT
+npm audit --audit-level=high --json > "$AUDIT_JSON" 2>/dev/null || true
 
-HIGH_COUNT=$(node -e '
-  try {
-    const a = require("/tmp/audit.json");
-    const vulns = Object.values(a.vulnerabilities || {});
-    let count = 0;
-    for (const v of vulns) {
-      if (["high","critical"].includes(v.severity)) {
-        const name = v.name || "";
-        const isAllowed = process.env.ALLOWLIST.split(",").some(a => name.includes(a));
-        if (!isAllowed) count++;
-      }
+HIGH_COUNT=$(ALLOWLIST="${ALLOWLIST[*]}" AUDIT_JSON="$AUDIT_JSON" node -e '
+  const fs = require("fs");
+  const allow = (process.env.ALLOWLIST || "").split(/[\s,]+/).filter(Boolean);
+  const audit = JSON.parse(fs.readFileSync(process.env.AUDIT_JSON, "utf8"));
+  const vulns = Object.values(audit.vulnerabilities || {});
+  let count = 0;
+  for (const v of vulns) {
+    if (["high", "critical"].includes(v.severity)) {
+      const name = String(v.name || "");
+      const isAllowed = allow.some((entry) => name.includes(entry));
+      if (!isAllowed) count++;
     }
-    console.log(count);
-  } catch(e) { console.log(0); }
-' ALLOWLIST="${ALLOWLIST[*]}")
+  }
+  console.log(count);
+')
 
 if [ "$HIGH_COUNT" -gt 0 ]; then
   echo -e "${RED}❌ $HIGH_COUNT unapproved HIGH/CRITICAL vulnerabilities${NC}"
-  npm audit --audit-level=high
+  npm audit --audit-level=high || true
   exit 1
 else
-  echo -e "${GREEN}✅ No unapproved HIGH/CRITICAL vulnerabilities (Solana ecosystem allowlisted)${NC}"
+  echo -e "${GREEN}✅ No unapproved HIGH/CRITICAL vulnerabilities${NC}"
 fi
 
 # === A05 ===
