@@ -28,7 +28,7 @@
     "@solana/wallet-adapter-react-ui": "^0.9.34",
     "@solana/web3.js": "^1.87.6",
     "axios": "^1.6.8",
-    "bs58": "^4.0.1",
+    "bs58": "^6.0.0",
     "framer-motion": "^12.41.0",
     "lucide-react": "^1.21.0",
     "next": "^16.5.3",
